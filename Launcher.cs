@@ -5,7 +5,7 @@ using System.Windows.Forms;
 using System.Reflection;
 [assembly: AssemblyTitle("LinkDesk")]
 [assembly: AssemblyDescription("万能解析 · Windows 本地版")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.5.0.0")]
 class Launcher {
     [STAThread] static int Main() {
         try {

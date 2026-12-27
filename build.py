@@ -4,7 +4,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 root=Path(__file__).resolve().parent
 os.chdir(root)
-dist=root/'dist'/'LinkDesk-1.1'
+dist=root/'dist'/'LinkDesk-1.5'
 rt=dist/'runtime'
 base=Path(sys.base_prefix)
 site=Path(sys.prefix)/'Lib'/'site-packages'
@@ -37,11 +37,11 @@ if '--fast' not in sys.argv:
     shutil.copy2('tooling/node-LICENSE.txt',tools/'node-LICENSE.txt')
     subprocess.run([os.path.expandvars(r'%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe'),'/nologo','/target:winexe','/platform:x64','/codepage:65001','/win32icon:app/mark.ico','/optimize+',f'/out:{dist}/LinkDesk.exe','Launcher.cs'],check=True)
 mirror(root/'app',dist/'app')
-for name in ['Launcher.cs','build.py','port.py','requirements.in','requirements.lock','使用说明.md','tests.py','account_tests.py','bootstrap.ps1']:
+for name in ['Launcher.cs','build.py','port.py','requirements.in','requirements.lock','使用说明.md','tests.py','speed_test.py','restart_test.py','account_tests.py','bootstrap.ps1']:
     if Path(name).exists():shutil.copy2(name,dist/name)
 shutil.copy2('app/LICENSE',dist/'LICENSE')
 if '--zip' in sys.argv:
-    path=dist.parent/'LinkDesk-1.1-Windows-x64.zip'
+    path=dist.parent/'LinkDesk-1.5-Windows-x64.zip'
     with zipfile.ZipFile(path,'w',zipfile.ZIP_DEFLATED,compresslevel=4) as z:
         for f in dist.rglob('*'):
             if f.is_file():z.write(f,f.relative_to(dist.parent))

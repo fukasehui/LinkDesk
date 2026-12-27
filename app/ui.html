@@ -2,10 +2,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'unsafe-eval'; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'">
 <style>/* STYLE */
-/* ACCOUNTS_STYLE */</style></head><body>
+/* ACCOUNTS_STYLE */
+/* APPEARANCE */</style></head><body>
 <aside><div class="brand"><svg width="34" height="34" viewBox="0 0 36 36"><rect width="36" height="36" rx="10" fill="#385be8"/><g stroke-width="3.4" fill="none"><rect x="10.5" y="5.4" width="15" height="14.5" rx="7" stroke="white"/><rect x="10.5" y="16.1" width="15" height="14.5" rx="7" stroke="#87f4d2"/><path stroke="#385be8" stroke-width="6" d="M18 12v12"/><path stroke="white" stroke-linecap="round" d="M18 13v10"/></g></svg>LinkDesk</div>
-<nav><button data-page="home" class="active" data-i="link">解析下载</button><button data-page="history" data-i="clock">下载记录<span id="hcount"></span></button><button data-page="sites" data-i="grid">平台管理</button><button data-page="accounts" data-i="user">账号管理</button></nav>
-<div class="spacer"></div><button data-page="prefs" data-i="settings">设置</button><div class="status"><i></i><span id="ready">正在启动</span><small>v1.1</small></div>
+<nav><button data-page="home" class="active" data-i="link">解析下载</button><button data-page="tasks" data-i="download">下载任务<span id="qcount"></span></button><button data-page="history" data-i="clock">下载记录<span id="hcount"></span></button><button data-page="sites" data-i="grid">平台管理</button><button data-page="accounts" data-i="user">账号管理</button></nav>
+<div class="spacer"></div><button data-page="prefs" data-i="settings">设置</button><div class="status"><i></i><span id="ready">正在启动</span><small>v1.5</small></div>
 </aside>
 <main><div class="wrap">
 <section id="home">
@@ -13,16 +14,29 @@
 <div id="composer" class="card">
 <div class="tabs"><button id="byURL" class="on" data-i="link">粘贴链接</button><button id="bySearch" data-i="search">搜索作品</button><span class="spacer"></span><button id="clear" data-i="remove" class="soft">清空</button></div>
 <textarea aria-label="分享链接" id="source" placeholder="粘贴视频、图文链接或整段分享文案，支持多条链接…" maxlength="60000" spellcheck="false"></textarea>
-<div class="bar"><button id="paste" data-i="clip">从剪贴板粘贴</button><select id="searchSite" hidden aria-label="搜索平台"></select><span class="spacer"></span><small id="hint">Ctrl + Enter</small><button id="go" class="primary" data-i="spark" disabled>解析并预览</button></div>
+<div class="bar"><button id="paste" data-i="clip">从剪贴板粘贴</button><select id="searchSite" hidden aria-label="搜索平台"></select><span class="spacer"></span><select id="quickQuality" aria-label="本次解析画质偏好" title="更改后需重新解析"></select><small id="hint">Ctrl + Enter</small><button id="go" class="primary" data-i="spark" disabled>解析并预览</button></div>
 </div>
 <div id="location"><span data-i="folder"></span><span id="path"></span><button class="soft change">更改</button></div>
+<div id="batchBar" hidden><div class="row"><strong id="batchLabel" role="status"></strong><span class="spacer"></span><button id="openQueue" class="plain" data-page="tasks" hidden>查看队列</button><button id="cancelBatch" class="soft">取消任务</button></div><progress id="batchMeter" max="1"></progress></div>
 <div id="work"></div>
 <div id="welcome"><div class="row"><h2>常用平台</h2><span class="spacer"></span><button data-page="sites" class="soft" id="all">全部平台 ›</button></div>
 <div id="shortlist" class="shortlist"></div>
 <div class="note" data-i="info">粘贴后自动识别平台，无需提前选择。部分作品需要在账号管理中登录。</div>
 </div></section>
+<section id="tasks" hidden>
+<header><h1>下载任务</h1><button class="plain folder" data-i="folder">打开目录</button></header>
+<div id="restorePanel" class="card queuePanel" hidden>
+<div class="row"><strong>未完成的下载</strong><span class="spacer"></span><button id="forgetPending" class="soft danger">移除所选</button><button id="restorePending" class="primary">恢复所选</button></div>
+<small id="restoreHint"></small><div id="pendingList"></div></div>
+<div class="card queuePanel">
+<div class="row"><strong id="queueSummary">暂无任务</strong><span class="spacer"></span><button id="pauseQueue" class="plain" hidden>暂停队列</button><button id="stopQueue" class="soft danger" hidden>取消剩余</button></div>
+<progress id="queueMeter" value="0" max="1" aria-label="队列进度"></progress>
+<small id="queueNote">本次解析的任务显示在这里。已保存的文件可在下载记录中查看。</small>
+</div>
+<div class="row queueTools"><select id="taskFilter" aria-label="任务状态"><option value="all">全部任务</option><option value="live">进行中和等待中</option><option value="retry">失败和未完成</option><option value="ok">已完成</option></select><span class="spacer"></span><button id="retryQueue" class="soft" hidden>重试未完成</button><button id="clearQueue" class="plain" hidden>清空列表</button></div>
+<div id="queueList"></div></section>
 <section id="history" hidden><header><h1>下载记录</h1><button class="plain folder" data-i="folder">打开目录</button></header>
-<div class="row"><p>仅保留最近 150 条成功记录</p><span class="spacer"></span><button class="soft" id="clearHistory">清空记录</button></div><div id="historyList"></div></section>
+<div class="row"><input id="historyFilter" type="search" aria-label="搜索下载记录" placeholder="搜索文件名、平台或类型"><small>最近 150 条</small><span class="spacer"></span><button class="soft" id="clearHistory">清空记录</button></div><div id="historyList"></div></section>
 <section id="sites" hidden><header><h1>平台管理</h1><input id="filter" placeholder="搜索平台…" aria-label="搜索平台"></header>
 <p id="intro"></p><div id="platformList"></div>
 <p>支持的作品类型因平台而异。QQ 空间依赖 OneBot，当前未接入。其他公开网页视频会尝试使用 yt-dlp 解析。</p></section>
@@ -33,13 +47,16 @@
 <div id="accountList"></div>
 </section>
 <section id="prefs" hidden><header><h1>设置</h1></header>
-<div class="card options"><div><div class="spacer"><strong>下载目录</strong><p id="dir"></p></div><button class="plain change">更改目录</button></div>
-<div><div class="spacer"><strong>视频清晰度上限</strong><p>适用于新解析的 B 站、YouTube 和通用视频。实际清晰度取决于源站。</p></div><select id="quality" aria-label="清晰度上限"><option value="360">360p</option><option value="480">480p</option><option value="720">720p · 高清</option><option value="1080">1080p · 全高清</option><option value="2160">2160p · 4K</option></select></div>
+<div class="card options">
+<div><div class="spacer"><strong>外观主题</strong><p>跟随 Windows 或为 LinkDesk 单独选择主题。</p></div><select id="theme" aria-label="外观主题"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></div>
+<div><div class="spacer"><strong>本次缓存</strong><p id="cacheSize">临时媒体和预览，退出时自动清理。</p></div><button id="measureCache" class="soft">刷新</button><button id="clearCache" class="plain">清理缓存</button></div><div><div class="spacer"><strong>下载目录</strong><p id="dir"></p></div><button class="plain change">更改目录</button></div>
+<div><div class="spacer"><strong>视频画质偏好</strong><p>用于新解析的 B 站、抖音、小红书、YouTube 和通用视频。没有对应档位时按源站可用格式回退。快手使用源站默认流。</p></div><select id="quality" aria-label="视频画质偏好"><option value="360">360p</option><option value="480">480p</option><option value="720">720p · 高清</option><option value="1080">1080p · 全高清</option><option value="2160">2160p · 4K</option></select></div>
 <div><div class="spacer"><strong>自动加载缩略图</strong><p>默认关闭，减少对平台的请求。开启后会获取可见的图片或封面原文件来生成预览。</p></div><input type="checkbox" id="thumbnails" aria-label="自动加载缩略图"></div>
-<div><div><strong>本机数据</strong><p>下载记录和设置保存在当前 Windows 用户目录。账号可选 Windows 加密保存或仅本次使用。正常退出时清理临时文件。解析分享链接时会访问相关网站。</p></div></div></div>
-<h2>关于 LinkDesk</h2><div class="card about"><strong>万能解析 · Windows 本地版　1.1</strong><p>基于饰乐的 astrbot_plugin_parser v2.2.1 独立改编，采用 AGPL-3.0 协议。源码及修改说明随程序提供。此版本与 AstrBot 官方无隶属关系。</p><p>请仅保存自己拥有或已获许可的作品。无法访问的内容、加密流及直播不在支持范围内。</p></div>
+<div><div><strong>本机数据</strong><p>下载记录和设置保存在当前 Windows 用户目录。账号可选 Windows 加密保存或仅本次使用。未完成任务的链接由 Windows 加密保存，媒体断点保留在本机，可在下载任务页移除。解析分享链接时会访问相关网站。</p></div></div></div>
+<h2>关于 LinkDesk</h2><div class="card about"><strong>万能解析 · Windows 本地版　1.5</strong><p>基于饰乐的 astrbot_plugin_parser v2.2.1 独立改编，采用 AGPL-3.0 协议。源码及修改说明随程序提供。此版本与 AstrBot 官方无隶属关系。</p><p>请仅保存自己拥有或已获许可的作品。无法访问的内容、加密流及直播不在支持范围内。</p></div>
 </section>
 </div></main>
 <dialog id="modal"><div class="row"><h2 id="dialogTitle"></h2><span class="spacer"></span><button id="close" data-i="remove" aria-label="关闭"></button></div><div id="dialogBody"></div></dialog>
 <div id="toast" role="status" hidden></div><script>/* CODE */
-/* ACCOUNTS_CODE */</script></body></html>
+/* ACCOUNTS_CODE */
+/* TASKS */</script></body></html>

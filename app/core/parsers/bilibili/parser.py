@@ -342,15 +342,16 @@ class BilibiliParser(BaseParser):
         url = f"{VIDEO_BASE_URL}/{video_info.bvid}"
         url += f"?p={page_info.index + 1}" if page_info.index > 0 else ""
 
+        quality = self.video_quality
         # Fetch signed playback URLs when the media is requested.
         async def download_video():
-            output_path = self.cfg.temp_dir / f"{video_info.bvid}-{page_num}.mp4"
+            output_path = self.cfg.temp_dir / f"{video_info.bvid}-{page_num}-{quality.name}.mp4"
             if output_path.exists():
                 return output_path
             if page_info.duration > self.cfg.max_duration:
                 raise DurationLimitException
             video_urls, audio_urls = await self.extract_download_urls(
-                video=video, page_index=page_info.index
+                video=video, page_index=page_info.index, quality=quality
             )
             if not video_urls:
                 raise DownloadException("未找到视频下载地址")
@@ -696,6 +697,7 @@ class BilibiliParser(BaseParser):
         bvid: str | None = None,
         avid: int | None = None,
         page_index: int = 0,
+        quality=None,
     ) -> tuple[tuple[str, ...], tuple[str, ...]]:
         """解析视频下载链接
 
@@ -725,7 +727,7 @@ class BilibiliParser(BaseParser):
                 video_data["codecs"] = f"hev,{codecs}"
         detecter = VideoDownloadURLDataDetecter(download_url_data)
         streams = detecter.detect_best_streams(
-            video_max_quality=self.video_quality,
+            video_max_quality=quality or self.video_quality,
             codecs=self.video_codecs,
             no_dolby_video=True,
             no_hdr=True,

@@ -1,5 +1,4 @@
 import re
-from random import choice
 from typing import ClassVar, TypeAlias
 from urllib.parse import urljoin
 
@@ -69,7 +68,7 @@ class KuaiShouParser(BaseParser):
         matched = re.search(pattern, response_text, flags=re.DOTALL)
 
         if not matched:
-            raise ParseException("failed to parse video JSON info from HTML")
+            raise ParseException("快手页面未返回作品数据，请检查完整分享链接和登录状态。")
 
         json_str = matched.group(1).strip().removesuffix(";")
         init_state = msgspec.json.decode(json_str, type=KuaishouInitState)
@@ -77,14 +76,14 @@ class KuaiShouParser(BaseParser):
             (d.photo for d in init_state.values() if d.photo is not None), None
         )
         if photo is None:
-            raise ParseException("window.init_state don't contains videos or pics")
+            raise ParseException("快手未返回可见的视频或图片，请检查作品权限。")
 
         contents = []
 
-        if video_url := photo.video_url:
+        if video_urls := photo.video_urls:
             contents.append(
                 VideoContent(
-                    self.downloader.download(video_url, default_suffix=".mp4"),
+                    self.downloader.download(video_urls[0], default_suffix=".mp4", backup_urls=video_urls[1:]),
                     cover=self.downloader.download(
                         photo.cover_url, default_suffix=".jpg"
                     )
@@ -103,7 +102,7 @@ class KuaiShouParser(BaseParser):
                 width, height = image_size.get("width"), image_size.get("height")
                 contents.append(
                     ImageContent(
-                        self.downloader.download(url, default_suffix=".jpg"),
+                        self.downloader.download(url, default_suffix=".jpg", backup_urls=atlas.urls(index)[1:]),
                         dimensions=(width, height)
                         if isinstance(width, int)
                         and isinstance(height, int)
@@ -150,8 +149,11 @@ class Atlas(Struct):
     def img_urls(self):
         if len(self.cdn_list) == 0 or len(self.img_route_list) == 0:
             return []
-        cdn = choice(self.cdn_list).cdn
-        return [f"https://{cdn}/{url}" for url in self.img_route_list]
+        return [self.urls(i)[0] for i in range(len(self.img_route_list))]
+
+    def urls(self, index):
+        return tuple(dict.fromkeys(f'https://{entry.cdn}/{self.img_route_list[index]}'
+                                   for entry in self.cdn_list))
 
 
 class ExtParams(Struct):
@@ -175,11 +177,15 @@ class Photo(Struct):
 
     @property
     def cover_url(self):
-        return choice(self.cover_urls).url if len(self.cover_urls) != 0 else None
+        return next((item.url for item in self.cover_urls if item.url), None)
+
+    @property
+    def video_urls(self):
+        return tuple(dict.fromkeys(item.url for item in self.main_mv_urls or () if item.url))
 
     @property
     def video_url(self):
-        return choice(self.main_mv_urls).url if self.main_mv_urls else None
+        return next(iter(self.video_urls), None)
 
 
 class TusjohData(Struct):

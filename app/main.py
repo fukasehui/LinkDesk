@@ -17,6 +17,7 @@ import truststore
 truststore.inject_into_ssl()
 import webview
 import engine
+from batch import Batch
 from accounts import header
 
 def clipboard_text():
@@ -35,13 +36,46 @@ def clipboard_text():
     finally:ui.CloseClipboard()
 
 class API:
+    _batch=None
+
     async def _call(self,action,args):
         a=self._engine.accounts
+        job=self._batch
+        if action=='measureVideo':return await self._engine.measure_video(args[0])
+        if action=='theme':return self._engine.preferences(theme=args[0])
+        if action in ('cacheInfo','clearCache'):
+            if (job and not job.task.done()) or a.gate.locked() or (a.task and not a.task.done()):
+                raise ValueError('请等待当前任务、预览或登录结束。')
+            async with a.gate:
+                if action=='cacheInfo':return await asyncio.to_thread(self._engine.cache_info)
+                return await self._engine.clear_cache()
+        if action=='forgetRecovery':
+            if job and not job.task.done():raise ValueError('请等待当前任务结束')
+            for key in args[0]:self._engine.recovery.forget(key)
+            return self._engine.status()
+        if action=='queueControl':
+            if not job or job.id!=args[0] or job.kind!='download':
+                raise ValueError('队列已结束')
+            return job.control(*args[1:])
+        if action=='startBatch':
+            kind,payload=args
+            if kind not in ('parse','retry','download','restore'):raise ValueError('任务类型无效')
+            if job and not job.task.done():raise ValueError('已有任务正在执行')
+            self._batch=Batch(self._engine,kind,payload)
+            return self._batch.id
+        if action in ('pollBatch','cancelBatch'):
+            if not job or args[0]!=job.id:raise ValueError('任务已结束')
+            if action=='cancelBatch':
+                job.cancel()
+                return True
+            snapshot=job.snapshot(args[1])
+            if snapshot['done']:self._batch=None
+            return snapshot
         if action=='qr':return a.qr.copy()
         if action=='stopLogin':
             async with a.gate:await a.stop()
             return self._engine.status()
-        if action in {'inspect','search','preview','save','login','importCookie','logout','checkAccount','quality'}:
+        if action in {'inspect','search','preview','save','login','importCookie','logout','checkAccount','quality','availableSizes'}:
             async with a.gate:
                 if a.task and not a.task.done():raise ValueError('请先完成或取消扫码。')
                 if action=='login':return await a.begin(args[0],args[1] is True)
@@ -54,7 +88,8 @@ class API:
     async def _dispatch(self,action,args):
         s=self._engine
         if action=='status':return s.status()
-        if action=='inspect':return await s.inspect(args[0][:60000])
+        if action=='inspect':return await s.inspect(args[0][:60000],replace_results=True)
+        if action=='availableSizes':return await s.available_sizes(args[0])
         if action=='preview':return await s.preview(*args)
         if action=='save':return await s.save(*args)
         if action=='quality':return s.preferences(quality=args[0])
@@ -101,6 +136,7 @@ def run():
     page=(ROOT/'ui.html').read_text('utf8')
     page=page.replace('/* STYLE */',(ROOT/'ui.css').read_text('utf8')).replace('/* CODE */',(ROOT/'ui.js').read_text('utf8'))
     page=page.replace('/* ACCOUNTS_STYLE */',(ROOT/'accounts.css').read_text('utf8')).replace('/* ACCOUNTS_CODE */',(ROOT/'accounts.js').read_text('utf8'))
+    page=page.replace('/* APPEARANCE */',(ROOT/'appearance.css').read_text('utf8')).replace('/* TASKS */',(ROOT/'tasks.js').read_text('utf8'))
     webview.settings['ALLOW_FILE_URLS']=False
     webview.settings['ALLOW_DOWNLOADS']=False
     win=webview.create_window('LinkDesk   ·   万能解析',html=page,width=1100,height=790,min_size=(820,620),js_api=api,background_color='#f5f7fb')

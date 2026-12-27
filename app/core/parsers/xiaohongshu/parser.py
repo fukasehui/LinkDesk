@@ -11,7 +11,7 @@ logger = logging.getLogger("linkdesk")
 from ...config import PluginConfig
 from ...constants import COMMON_HEADER, IOS_HEADER
 from ...downloaders import AiohttpDownloader
-from ...exception import ContentUnavailableError
+from ...exception import ContentUnavailableError, VerificationRequiredError
 from ...login.qr import QRLogin
 from ...models import Author, Content, ImageContent, VideoContent
 from ...utils.cookie import CookieJar
@@ -80,17 +80,17 @@ class XiaohongshuParser(BaseParser):
         "xiaohongshu.com",
         r"(?<![\w.@/-])(?:https?://)?(?:www\.)?xiaohongshu\.com/"
         r"(?:explore|search_result|discovery/item)/"
-        r"(?P<query>(?P<note_id>[0-9a-zA-Z]+)\?[A-Za-z0-9._%&+=/#@-]+)",
+        r"(?P<query>(?P<note_id>[0-9a-zA-Z]+)(?:\?[A-Za-z0-9._%&+=/#@-]+)?)(?=$|[/#\s])",
     )
     async def _parse_common(self, searched: re.Match[str]):
         query, note_id = searched.group("query", "note_id")
 
         try:
             return await self.parse_explore(f"{self.BASE_URL}/explore/{query}", note_id)
-        except Exception as e:
-            logger.warning(
-                f"parse_explore failed, error: {e}, fallback to parse_discovery"
-            )
+        except VerificationRequiredError:
+            raise
+        except Exception:
+            logger.warning("Explore data unavailable, trying discovery page")
             return await self.parse_discovery(f"{self.BASE_URL}/discovery/item/{query}")
 
     async def parse_explore(self, url: str, note_id: str):
@@ -100,6 +100,8 @@ class XiaohongshuParser(BaseParser):
         async with self.session.get(
             url, headers=headers, allow_redirects=not cookie
         ) as resp:
+            if resp.status in (401,403,429) or '/login' in resp.url.path or '/captcha' in resp.url.path:
+                raise VerificationRequiredError('小红书要求登录或验证，请使用官方客户端检查分享链接。')
             html = await resp.text()
             logger.debug(f"url: {resp.url} | status: {resp.status}")
 
@@ -141,7 +143,7 @@ class XiaohongshuParser(BaseParser):
         if (
             note_detail.type == "video"
             and (video := note_detail.video)
-            and (video_format := video.select_format(self.video_codecs))
+            and (video_format := video.select_format(self.video_codecs, getattr(self.cfg,"quality_limit",1080)))
             and video_format.masterUrl
         ):
             # 使用第一张图片作为封面
@@ -151,7 +153,9 @@ class XiaohongshuParser(BaseParser):
             contents.append(
                 VideoContent(
                     self.downloader.download(
-                        video_format.masterUrl, default_suffix=".mp4"
+                        video_format.masterUrl, default_suffix=".mp4",
+                        backup_urls=tuple(u for u in video_format.backupUrls or ()
+                                          if is_trusted_https_url(u, self.MEDIA_DOMAINS))
                     ),
                     cover=self.downloader.download(cover_url, default_suffix=".jpg")
                     if cover_url
@@ -193,6 +197,8 @@ class XiaohongshuParser(BaseParser):
             headers=headers,
             allow_redirects=not cookie,
         ) as resp:
+            if resp.status in (401,403,429) or '/login' in resp.url.path or '/captcha' in resp.url.path:
+                raise VerificationRequiredError('小红书要求登录或验证，请使用官方客户端检查分享链接。')
             html = await resp.text()
 
         json_obj = self._extract_initial_state_json(html)
@@ -237,7 +243,7 @@ class XiaohongshuParser(BaseParser):
         if (
             note_data.type == "video"
             and (video := note_data.video)
-            and (video_format := video.select_format(self.video_codecs))
+            and (video_format := video.select_format(self.video_codecs, getattr(self.cfg,"quality_limit",1080)))
             and video_format.masterUrl
         ):
             if preload_data:
@@ -249,7 +255,9 @@ class XiaohongshuParser(BaseParser):
             contents.append(
                 VideoContent(
                     self.downloader.download(
-                        video_format.masterUrl, default_suffix=".mp4"
+                        video_format.masterUrl, default_suffix=".mp4",
+                        backup_urls=tuple(u for u in video_format.backupUrls or ()
+                                          if is_trusted_https_url(u, self.MEDIA_DOMAINS))
                     ),
                     cover=self.downloader.download(cover_url, default_suffix=".jpg")
                     if cover_url
@@ -316,12 +324,14 @@ class XiaohongshuParser(BaseParser):
         return contents
 
     def _extract_initial_state_json(self, html: str) -> dict[str, Any]:
-        pattern = r"window\.__INITIAL_STATE__=(.*?)</script>"
-        matched = re.search(pattern, html)
+        pattern = r"window\.__INITIAL_STATE__\s*=\s*(.*?)</script>"
+        matched = re.search(pattern, html, re.DOTALL)
         if not matched:
-            raise ContentUnavailableError("小红书分享链接失效或内容已删除")
+            raise ContentUnavailableError("小红书页面未提供笔记数据，请复制最新完整分享链接并检查可见权限。")
 
-        json_str = matched.group(1).replace("undefined", "null")
+        json_str = matched.group(1).strip().removesuffix(";")
+        json_str = re.sub(r'"(?:\\.|[^"\\])*"|\bundefined\b',
+                          lambda m: "null" if m[0]=="undefined" else m[0], json_str)
         return json.loads(json_str)
 
 
@@ -380,17 +390,14 @@ class Media(Struct):
 class Video(Struct):
     media: Media
 
-    def select_format(self, codecs: tuple[str, ...]) -> VideoFormat | None:
-        """Select the first stream with a URL in codec preference order.
-
-        Args:
-            codecs: Stream keys in descending order of preference.
-
-        Returns:
-            The first usable format, or None when no stream has a URL.
-        """
-        for codec in codecs:
-            for stream in getattr(self.media.stream, codec) or ():
-                if stream.masterUrl:
-                    return stream
-        return None
+    def select_format(self, codecs: tuple[str, ...], limit=1080) -> VideoFormat | None:
+        # Rank by short edge for portrait video. Equal sizes keep codec preference.
+        options = [v for codec in codecs for v in getattr(self.media.stream, codec) or ()
+                   if v.masterUrl]
+        known = [v for v in options if v.dimensions]
+        fits = [v for v in known if min(v.dimensions) <= limit]
+        if fits:
+            return max(fits, key=lambda v:min(v.dimensions))
+        if known:
+            return min(known, key=lambda v:min(v.dimensions))
+        return options[0] if options else None

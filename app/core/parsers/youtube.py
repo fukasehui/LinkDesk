@@ -47,8 +47,9 @@ class YouTubeParser(BaseParser):
     async def parse_video(self, searched: re.Match[str]):
         url = "https://" + searched.group(0)
 
+        selected_format = self.cfg.video_format
         video_info = await self.ytdlp.extract_info(
-            url, cookiefile=self.cookiejar.cookie_file, format=self.cfg.video_format, node=True
+            url, cookiefile=self.cookiejar.cookie_file, format=selected_format, node=True
         )
         author = Author(getattr(video_info, "uploader", "") or "YouTube")
 
@@ -57,7 +58,7 @@ class YouTubeParser(BaseParser):
             video = self.ytdlp.download(
                 url,
                 cookiefile=self.cookiejar.cookie_file,
-                format=self.cfg.video_format,
+                format=selected_format,
                 node=True,
             )
             video.url = video_info.url
@@ -96,7 +97,7 @@ class YouTubeParser(BaseParser):
             author=author,
             contents=contents,
             timestamp=video_info.timestamp,
-            url=video_info.webpage_url or f"https://{url}",
+            url=video_info.webpage_url or url,
         )
 
     async def _fetch_author_info(self, channel_id: str):

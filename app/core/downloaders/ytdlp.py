@@ -20,6 +20,7 @@ from yt_dlp.utils import DownloadCancelled, DownloadError
 import logging
 logger = logging.getLogger("linkdesk")
 
+from .. import transfer
 from ..config import PluginConfig
 from ..constants import COMMON_HEADER
 from ..exception import (
@@ -100,7 +101,8 @@ class YtDlpDownloader(BaseDownloader):
         if cookiefile := opts.get("cookiefile"):
             opts = opts.copy()
             opts["cookiefile"] = StringIO(cookiefile)
-        opts.update(noplaylist=True, quiet=True, socket_timeout=20, retries=2, playlistend=1)
+        opts.update(noplaylist=True, quiet=True, socket_timeout=20, retries=2, playlistend=1,
+                    concurrent_fragment_downloads=3)
         return yt_dlp.YoutubeDL(opts)  # pyright: ignore[reportArgumentType]
 
     async def extract_info(
@@ -243,7 +245,8 @@ class YtDlpDownloader(BaseDownloader):
             opts["js_runtimes"] = {"node": {}}
 
         with self.client(opts) as ydl:
-            await to_thread(ydl.download, [url])
+            ydl.add_progress_hook(transfer.ydl_progress)
+            await transfer.worker(ydl.download, [url])
         return video_path
 
     @defer_media()
@@ -281,7 +284,8 @@ class YtDlpDownloader(BaseDownloader):
             opts["js_runtimes"] = {"node": {}}
 
         with self.client(opts) as ydl:
-            await to_thread(ydl.download, [url])
+            ydl.add_progress_hook(transfer.ydl_progress)
+            await transfer.worker(ydl.download, [url])
         if video_path.exists():
             return video_path
 
@@ -387,7 +391,7 @@ class YtDlpDownloader(BaseDownloader):
             "quiet": True,
             "noprogress": True,
             "no_warnings": True,
-            "progress_hooks": [check_progress],
+            "progress_hooks": [check_progress, transfer.ydl_progress],
         }
         failed = False
         try:

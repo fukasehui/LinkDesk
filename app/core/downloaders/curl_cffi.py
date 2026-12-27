@@ -7,6 +7,7 @@ from curl_cffi import CurlECode, CurlError, CurlOpt
 from curl_cffi.curl import CURL_WRITEFUNC_ERROR
 from curl_cffi.requests import AsyncSession, BrowserTypeLiteral, Response
 
+from .. import transfer
 from ..config import PluginConfig
 from ..exception import SizeLimitException
 from ..models import MediaSource
@@ -126,6 +127,7 @@ class CurlCffiDownloader(BaseDownloader):
             OSError: The temporary file cannot be written.
             CurlError: The HTTP transfer fails.
         """
+        progress = transfer.current.get()
         downloaded = 0
         write_error: OSError | SizeLimitException | None = None
         max_bytes = self.cfg.max_size
@@ -142,6 +144,8 @@ class CurlCffiDownloader(BaseDownloader):
                     write_error = exc
                     return CURL_WRITEFUNC_ERROR
                 downloaded += written
+                if progress:
+                    progress(downloaded, None, "下载")
                 return written
 
             try:

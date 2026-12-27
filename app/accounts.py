@@ -139,11 +139,15 @@ class Accounts:
     async def init(self):
         await self._install(self.vault.load())
 
-    async def _install(self,records,change=None):
+    async def reset_cache(self,run):
+        records={k:self.engine.cfg.get_cookies(k) for k in SITES}
+        await self._install(records,run=run)
+
+    async def _install(self,records,change=None,run=None):
         e=self.engine
         # Some parsers capture headers at construction. Replace them together with
         # cached media callbacks so a logged-out account cannot be reused.
-        cache=e.run/uuid.uuid4().hex
+        cache=(run or e.run)/uuid.uuid4().hex
         cache.mkdir()
         cfg=self.factory(cache,e.quality)
         for key,value in records.items():cfg.set_cookies(key,value)

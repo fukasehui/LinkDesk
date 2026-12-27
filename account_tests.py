@@ -63,6 +63,10 @@ async def run(root):
         await a.task
         assert a.qr=={'status':'success'} and a.summary('douyin')['stored']
         assert e.svc._parsers['douyin'].cookiejar.get()['demo']==sample
+        await e.clear_cache()
+        assert e.svc._parsers['douyin'].cookiejar.get()['demo']==sample
+        assert a.summary('douyin')['stored']
+        platform=e.svc._login_flows['douyin'][0]
         async def delayed():
             yield LoginEvent(LoginStatus.QR_READY,qr_code=b'test-only')
             await asyncio.sleep(30)

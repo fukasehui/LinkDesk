@@ -9,6 +9,7 @@ import aiofiles
 from aiohttp import ClientError, ClientSession, ClientTimeout
 from tqdm.asyncio import tqdm
 
+from .. import transfer
 from ..config import PluginConfig
 from ..constants import COMMON_HEADER
 from ..exception import SizeLimitException, ZeroSizeException
@@ -54,6 +55,7 @@ class AiohttpDownloader(BaseDownloader):
             self._client = ClientSession(
                 proxy=self.proxy,
                 timeout=self._timeout,
+                read_bufsize=256*1024,
             )
         return self._client
 
@@ -119,6 +121,12 @@ class AiohttpDownloader(BaseDownloader):
             ZeroSizeException: The server declares an empty response.
         """
 
+        job = transfer.current.get()
+        if job and hasattr(job, 'key') and not any(k.lower() == 'range' for k in headers):
+            chunk = job.service.recovery.partial(job.key, url)
+            if chunk:
+                from resumable import fetch
+                return await fetch(self.client, url, headers, path, chunk, self.cfg.max_size)
         async with self.client.get(
             url, headers=headers, allow_redirects=True
         ) as response:
@@ -151,6 +159,7 @@ class AiohttpDownloader(BaseDownloader):
                             raise SizeLimitException
                         await file.write(chunk)
                         bar.update(len(chunk))
+                        transfer.report(downloaded, content_length)
 
             if content_length and downloaded < content_length:
                 raise ClientError(

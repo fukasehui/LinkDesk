@@ -79,6 +79,14 @@ class MediaSource:
         """媒体的本地文件路径，尚未获取时为 None"""
         return self.origin._path
 
+    async def discard_invalid(self, path: Path) -> None:
+        # Only discard reloadable temporary media rejected by the desktop.
+        origin = self.origin
+        async with origin._lock:
+            if origin._load and origin._path == path:
+                path.unlink(missing_ok=True)
+                origin._path = None
+
     async def get_path(self) -> Path:
         """获取本地文件路径，并发调用共用同一次成功加载的结果"""
         origin = self.origin

@@ -14,7 +14,7 @@ logger = logging.getLogger("linkdesk")
 from ...config import PluginConfig
 from ...constants import ANDROID_HEADER, COMMON_HEADER, IOS_HEADER
 from ...downloaders import AiohttpDownloader
-from ...exception import ContentUnavailableError
+from ...exception import ContentUnavailableError, VerificationRequiredError
 from ...login.qr import QRLogin
 from ...models import (
     Author,
@@ -269,6 +269,8 @@ class DouyinParser(BaseParser):
 
         try:
             return await self.parse_video(share_url, work_id=vid)
+        except VerificationRequiredError:
+            raise
         except ParseException as e:
             logger.warning(f"[抖音] canonical share 页解析失败 {share_url}, 错误: {e}")
             raise ParseException("分享已删除或资源直链提取失败, 请稍后再试") from e
@@ -431,6 +433,8 @@ class DouyinParser(BaseParser):
                     logger.debug(
                         f"[抖音] play 端点探测成功，文件大小: {probed.size} 字节"
                     )
+                except VerificationRequiredError:
+                    raise
                 except ParseException as e:
                     logger.warning(f"[抖音] play 端点探测失败，回退 play_addr: {e}")
             video_url = video_url or video_data.video_url
@@ -482,9 +486,11 @@ class DouyinParser(BaseParser):
         return headers
 
     async def probe_video_url(self, video_id: str, referer: str) -> ProbedVideo:
-        probed_by_size: dict[int, ProbedVideo] = {}
+        limit = getattr(self.cfg, "quality_limit", 1080)
 
         for ratio in self.PLAY_RATIOS:
+            if int(ratio[:-1]) > limit:
+                continue
             play_url = self._build_play_url(video_id, ratio)
             headers = self._build_media_headers(referer)
             headers["Range"] = "bytes=0-1"
@@ -494,7 +500,9 @@ class DouyinParser(BaseParser):
                     headers=headers,
                     allow_redirects=True,
                 ) as resp:
-                    if resp.status >= 400:
+                    if resp.status in (401,403,429):
+                        raise VerificationRequiredError("抖音要求登录或验证，请稍后重试。")
+                    if resp.status >= 400 or resp.content_type in ('text/html','application/json'):
                         logger.debug(
                             f"[抖音] ratio={ratio} 探测失败，状态码: {resp.status}"
                         )
@@ -508,14 +516,9 @@ class DouyinParser(BaseParser):
                 logger.debug(f"[抖音] ratio={ratio} 探测请求失败: {e}")
                 continue
 
-            probed_by_size.setdefault(
-                size, ProbedVideo(final_url, size, self._build_media_headers(referer))
-            )
+            return ProbedVideo(final_url, size, self._build_media_headers(referer))
 
-        if not probed_by_size:
-            raise ParseException("can't probe play endpoint")
-
-        return max(probed_by_size.values(), key=lambda item: item.size)
+        raise ParseException("未找到可用的抖音画质")
 
     @staticmethod
     def _extract_response_size(headers) -> int:
